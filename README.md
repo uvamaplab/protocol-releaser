@@ -54,9 +54,10 @@ are `global` (a participant's study variable), `role` (their one type role; `rol
 value of their group role under that prefix), `historical` (a historical variable, in flows) and
 `code`. `${code:env}` is the study's environment: the enrolled code document's `env` (`prod`,
 `test`), which the app trims and lower-cases; `${code:env,prod}` reads `prod` while it is unset.
-`env` is the only name `code` has: `${code}` and `${code:study}` are unknown. Only the app
-resolves `${code:env}` so far: the server reads it as unset, so where a `$ref` path names it, the
-server picks the `resolved` entry where `code:env` is `""`.
+`env` is the only name `code` has: `${code}` and `${code:study}` are unknown. Once azure-iac #416
+is deployed, the server resolves `${code:env}` the same way, from the participant's code document;
+until then it reads it as unset, so where a `$ref` path names it, the server picks the `resolved`
+entry where `code:env` is `""`.
 
 Everything after the first comma is the default; whitespace inside the braces is ignored; names
 match case aside. `bundle.py` lints every `.json` under `src`, flows included, and fails the
