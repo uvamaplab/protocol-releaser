@@ -55,9 +55,11 @@ value of their group role under that prefix), `historical` (a historical variabl
 `code`. `${code:env}` is the study's environment: the enrolled code document's `env` (`prod`,
 `test`), which the app trims and lower-cases; `${code:env,prod}` reads `prod` while it is unset.
 `env` is the only name `code` has: `${code}` and `${code:study}` are unknown. Once azure-iac #416
-is deployed, the server resolves `${code:env}` the same way, from the participant's code document;
-until then it reads it as unset, so where a `$ref` path names it, the server picks the `resolved`
-entry where `code:env` is `""`.
+is deployed, the server resolves `${code:env}` from the participant's code document, though in a
+`$ref` path it misses some spellings the app accepts (`${ code : env }`, `${code://env}`), so
+write `${code:env}` there. Until then the server reads it as unset. While it is unset, the server
+picks the `resolved` entry where `code:env` is `""`, which exists only where the path has a
+default (`${code:env,prod}`); without one it finds no entry and resolves no protocol.
 
 Everything after the first comma is the default; whitespace inside the braces is ignored; names
 match case aside. `bundle.py` lints every `.json` under `src`, flows included, and fails the
@@ -73,7 +75,8 @@ output name fails the release when it holds a placeholder (the app reads `${glob
 `${global`) or when its text before the first colon is not one of those four namespaces
 (`golbal:mood`, `code:env`). Conditions read variables in either form, except the env, which a
 condition reads only as `${code:env}`: a bare `code:env` is plain text there. A `historictext`
-element's `variable_name` is the history it shows, not an output, so neither check applies to it.
+element's `variable_name` names the history it shows, so the lint does not check it as an output
+name.
 
 In a condition, protocols are moving from the bare name to `${...}`, the notation for reading a
 value: `["${global:x}", "=", "a"]` rather than `["global:x", "=", "a"]`. Apps up to 3.5.0 read

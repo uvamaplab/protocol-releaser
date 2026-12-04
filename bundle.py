@@ -157,8 +157,8 @@ def lint_output_names(rel, parsed):
     so it saves nothing ("${global:x}") or saves under the placeholder's text ("global:${global:arm}").
     So is one whose text before the first colon is not an output namespace ("golbal:mood"): a colon
     names the namespace an output is saved in, and the app never saves the rest.
-    A historictext element is left alone, since its "variable_name" is the historical variable it
-    shows, read like a placeholder ("${historical:mood|7}" works) or bare, not an output.
+    A historictext element is left alone: its "variable_name" names the history it shows, so the
+    lint does not check it as an output name.
     """
     errors = []
     for index, element in enumerate(page_elements(parsed)):
