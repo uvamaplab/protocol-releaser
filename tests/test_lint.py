@@ -173,6 +173,10 @@ class OutputNameTests(unittest.TestCase):
                     with self.subTest(name=name):
                         self.assertEqual(bundle.lint_output_names("page.json", page({"type": "entry", "variable_name": name})), [])
 
+    def test_the_namespace_is_the_text_before_the_first_colon(self):
+        # The app saves "global:a:b" as the global "a:b" (FlowOutputs strips up to the first colon).
+        self.assertEqual(bundle.lint_output_names("page.json", page({"type": "entry", "variable_name": "global:a:b"})), [])
+
     def test_a_flow_local_name_has_no_colon_and_passes(self):
         for name in ["answer", "mood_today", "golbal", "foo", "code", "linking", "x|7", "a b"]:
             with self.subTest(name=name):
@@ -242,7 +246,7 @@ class OutputNameTests(unittest.TestCase):
                     self.assertEqual(bundle.lint_output_names("page.json", page({type_key: "HistoricText", "variable_name": name})), [])
 
     def test_a_historictext_element_is_not_held_to_the_output_namespaces(self):
-        # Its "variable_name" is the history it shows, not an output: a bare name is read as historical.
+        # Its "variable_name" names the history it shows, so the lint does not check it as an output name.
         self.assertEqual(bundle.lint_output_names("page.json", page({"type": "historictext", "variable_name": "foo:mood|7"})), [])
 
     def test_a_release_with_a_placeholder_output_name_fails(self):

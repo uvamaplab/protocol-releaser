@@ -75,7 +75,8 @@ output name fails the release when it holds a placeholder (the app reads `${glob
 `${global`) or when its text before the first colon is not one of those four namespaces
 (`golbal:mood`, `code:env`). Conditions read variables in either form, except the env, which a
 condition reads only as `${code:env}`: a bare `code:env` is plain text there. A `historictext`
-element's `variable_name` is the history it shows, not an output, so neither check applies to it.
+element's `variable_name` names the history it shows, so the lint does not check it as an output
+name.
 
 `protocol.json` may declare its variables once:
 
