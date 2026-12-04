@@ -70,11 +70,12 @@ placeholder that never closes is a warning.
 
 `${role}` and `${role:prefix}` are the older forms of `${role:type}` and `${group:prefix}`. They
 still resolve, so each is a warning naming the new form, to write once `manifest.json`'s
-`min_app_version` is an app that reads it. `role:type` always means the type role, never a group
-role under the prefix `type`. `${group}` names no group and fails the release, as `${global}`
-does. A `$ref` path names these variables as written: `${role:type}` and `${group:site}` put
-`role:type` and `group:site` in `variables`, which the server maps to the participant's roles
-(azure-iac #417).
+`min_app_version` is an app that reads it and, in a `$ref` path, once the server does too.
+`role:type` always means the type role, never a group role under the prefix `type`. `${group}`
+names no group and fails the release, as `${global}` does. A `$ref` path names these variables as
+written: `${role:type}` and `${group:site}` put `role:type` and `group:site` in `variables`. Once
+azure-iac #417 is deployed, the server maps them to the participant's roles; until then it reads
+`role:type` as their group role under the prefix `type`, and `group:site` as unset.
 
 A placeholder only reads a value. A flow element names its output bare, in `variable_name` (or
 `VariableName`, or `variable`): `global:x`, `historical:x`, `role:`, `linking:` or a name local to

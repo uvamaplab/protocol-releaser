@@ -134,7 +134,7 @@ def lint_placeholders(rel, parsed, declared):
                 errors.append(f'{rel}: "${{{token}}}" names nothing in "code", whose only variable is env (${{code:env}})')
             elif namespace == "role" and role_name(name).lower() != TYPE_ROLE:
                 role = "the type role" if role_name(name) == "" else f"the group role under {role_name(name)}"
-                warnings.append(f'{rel}: "${{{token}}}" is the older way to write {role}; write "{written_form(token)}" once manifest.json\'s min_app_version is an app that reads it')
+                warnings.append(f'{rel}: "${{{token}}}" is the older way to write {role}; write "{written_form(token)}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too')
             elif namespace in ("global", "group") and name.partition(":")[2].strip() == "":
                 errors.append(f'{rel}: "${{{token}}}" names no variable')
             elif namespace == "global" and declared and name.lower() not in {key.lower() for key in declared}:
@@ -265,7 +265,7 @@ def lint_conditions(rel, parsed):
         for operand in condition_operands(condition):
             name = bare_name(operand)
             if name is not None:
-                warnings.append(f'{rel}: a condition names the variable "{name}" bare; write "{written_form(name)}" and set manifest.json\'s min_app_version to the first app release that reads ${{...}} in conditions (3.5.0 does not)')
+                warnings.append(f'{rel}: a condition names the variable "{name}" bare; write "{written_form(name)}" and set manifest.json\'s min_app_version to the first app release that reads it in conditions (3.5.0 does not)')
     return list(dict.fromkeys(warnings))
 
 

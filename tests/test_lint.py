@@ -305,7 +305,7 @@ class ConditionTests(unittest.TestCase):
     def test_the_warning_names_the_file_and_the_placeholder_to_write(self):
         self.assertEqual(
             bundle.lint_conditions("flows/intro/1.json", conditions_page([" global:x ", "=", "a"])),
-            ['flows/intro/1.json: a condition names the variable "global:x" bare; write "${global:x}" and set manifest.json\'s min_app_version to the first app release that reads ${...} in conditions (3.5.0 does not)'],
+            ['flows/intro/1.json: a condition names the variable "global:x" bare; write "${global:x}" and set manifest.json\'s min_app_version to the first app release that reads it in conditions (3.5.0 does not)'],
         )
 
     def test_a_placeholder_passes(self):
@@ -408,8 +408,8 @@ class RoleTypeAndGroupTests(unittest.TestCase):
                 self.assertIn(f'; write "{written}"', warnings[0])
 
     def test_the_warning_names_the_file_the_old_and_the_new_form(self):
-        self.assertEqual(lint("${role:hospital}")[1], ['flow.json: "${role:hospital}" is the older way to write the group role under hospital; write "${group:hospital}" once manifest.json\'s min_app_version is an app that reads it'])
-        self.assertEqual(lint("${role}")[1], ['flow.json: "${role}" is the older way to write the type role; write "${role:type}" once manifest.json\'s min_app_version is an app that reads it'])
+        self.assertEqual(lint("${role:hospital}")[1], ['flow.json: "${role:hospital}" is the older way to write the group role under hospital; write "${group:hospital}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too'])
+        self.assertEqual(lint("${role}")[1], ['flow.json: "${role}" is the older way to write the type role; write "${role:type}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too'])
 
     def test_a_group_naming_nothing_fails(self):
         for text in ["${group}", "${group:}", "${ GROUP : ,x}"]:
@@ -424,7 +424,7 @@ class RoleTypeAndGroupTests(unittest.TestCase):
                 self.assertIn(f'a condition names the variable "{name}" bare; write "{written}" and set', warnings[0])
 
     def test_a_ref_path_names_role_type_and_group_as_written(self):
-        # The server maps the names in "variables" to a participant's roles (azure-iac #417).
+        # Once azure-iac #417 is deployed, the server maps the names in "variables" to a participant's roles.
         files = {
             "protocol.json": {"home": {"type": "ref", "path": "${role:type}/home.json"}, "site": {"type": "ref", "path": "sites/${group:site}.json"}},
             "admin/home.json": {"home": "admin"},
@@ -447,7 +447,7 @@ class RoleTypeAndGroupTests(unittest.TestCase):
         names, resolved = bundle.resolve_all(found, values)
         self.assertEqual(names, ["role"])
         self.assertEqual(sorted(resolved), ["admin"])
-        self.assertEqual(warnings, ['protocol.json: "${role}" is the older way to write the type role; write "${role:type}" once manifest.json\'s min_app_version is an app that reads it'])
+        self.assertEqual(warnings, ['protocol.json: "${role}" is the older way to write the type role; write "${role:type}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too'])
 
 
 if __name__ == "__main__":
