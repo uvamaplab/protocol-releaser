@@ -3,11 +3,14 @@ Tests for bundle.py's lint of the variable language. Run from the repository roo
 
     uv run python -m unittest discover -s tests
 """
+import contextlib
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -273,6 +276,108 @@ class OutputNameTests(unittest.TestCase):
             bundle.collect(src)
         self.assertEqual(str(failed.exception.code).count("\n"), 0, failed.exception.code)
         self.assertIn('flows/intro/1.json: element 0 names its output "golbal:mood" in "variable_name", but "golbal" is not an output namespace', str(failed.exception.code))
+
+
+BARE = ["global:x", "global://x", "historical:x", "historical:x|7", "role", "role:", "role:hospital", " Global : X ", "GLOBAL://x", "Historical:Mood|7", "ROLE", "role:hospital, uva"]
+PLACEHOLDERS = ["${global:x}", "${global://x}", "${historical:x}", "${historical:x|7}", "${role}", "${role:hospital}", "${ global:x , a }", " ${global:x} ", "${code:env,prod}"]
+VALUES = ["a", "", "15:00", "answer", "code:env", "linking:x", "golbal:x", "foo:x", "global", "global:", "historical", "historical:", "${global:x", "${global:x}${global:y}", 3, 2.5, True, None, ["global:x"], [], {"global:x": 1}]
+
+
+def conditions_page(condition, **rest):
+    return page({"type": "buttons", "buttons": ["a", "b"], "variable_name": "global:x"}, condition=condition, **rest)
+
+
+class ConditionTests(unittest.TestCase):
+    def assertWarnsOf(self, parsed, names, rel="page.json"):
+        warnings = bundle.lint_conditions(rel, parsed)
+        self.assertEqual([warning.split('"')[1] for warning in warnings], names, warnings)
+
+    def test_a_bare_name_warns_on_either_side(self):
+        for name in BARE:
+            with self.subTest(name=name):
+                self.assertWarnsOf(conditions_page([name, "=", "a"]), [name.strip()])
+                self.assertWarnsOf(conditions_page(["a", "=", name]), [name.strip()])
+
+    def test_the_warning_names_the_file_and_the_placeholder_to_write(self):
+        self.assertEqual(
+            bundle.lint_conditions("flows/intro/1.json", conditions_page([" global:x ", "=", "a"])),
+            ['flows/intro/1.json: a condition reads "global:x" by its bare name; write "${global:x}" once manifest.json\'s min_app_version is an app that reads ${...} in conditions (apps up to 3.5.0 read only the bare name)'],
+        )
+
+    def test_a_placeholder_passes(self):
+        for name in PLACEHOLDERS:
+            with self.subTest(name=name):
+                self.assertWarnsOf(conditions_page([name, "=", "a"]), [])
+                self.assertWarnsOf(conditions_page({"left": name, "comparator": "=", "right": name}), [])
+
+    def test_a_value_passes(self):
+        for value in VALUES:
+            with self.subTest(value=value):
+                self.assertWarnsOf(conditions_page([value, "=", value]), [])
+                self.assertWarnsOf(conditions_page({"variable": value, "value": value}), [])
+
+    def test_every_comparison_in_a_chain_is_read(self):
+        chain = ["global:a", "=", "x", "&&", "${global:b}", "=", "historical:c|7", "||", "d", "count>", "role"]
+        self.assertWarnsOf(conditions_page(chain), ["global:a", "historical:c|7", "role"])
+        # The comparator and the conjunction are not operands.
+        self.assertWarnsOf(conditions_page(["${global:a}", "global:b", "a", "role", "${global:c}", "=", "c"]), [])
+
+    def test_a_list_of_any_other_length_is_no_condition(self):
+        for condition in [["global:x"], ["global:x", "="], ["global:x", "=", "a", "&&"], ["global:x", "=", "a", "&&", "global:y"], ["global:x", "=", "a", "&&", "global:y", "="], []]:
+            with self.subTest(condition=condition):
+                self.assertWarnsOf(conditions_page(condition), [])
+
+    def test_every_side_of_the_object_form_is_read_case_aside(self):
+        for left, right in [("left", "right"), ("variable", "value"), ("Left", "RIGHT"), ("Variable", "VALUE")]:
+            with self.subTest(left=left, right=right):
+                self.assertWarnsOf(conditions_page({left: "global:x", "comparator": "=", right: "role:y"}), ["global:x", "role:y"])
+        self.assertWarnsOf(conditions_page({"comparator": "global:x", "name": "global:y"}), [])
+
+    def test_a_flow_condition_is_read(self):
+        for condition in [["global:x", "count=", 0], {"left": "global:x", "comparator": "=", "right": "a"}]:
+            with self.subTest(condition=condition):
+                self.assertWarnsOf({"mode": "sequential", "take": 1, "condition": condition}, ["global:x"], rel="flows/a/__flow__.json")
+                self.assertWarnsOf({"mode": "selection", "Condition": condition}, ["global:x"], rel="flows/a/__flow__.json")
+
+    def test_a_page_and_its_information_are_read_case_aside(self):
+        self.assertWarnsOf(conditions_page(["global:x", "=", "a"], information={"elements": [], "condition": ["role", "=", "a"]}), ["global:x", "role"])
+        self.assertWarnsOf({"Condition": ["global:x", "=", "a"], "Information": {"Condition": {"variable": "role", "value": "a"}}}, ["global:x", "role"])
+
+    def test_a_condition_anywhere_else_is_not_read(self):
+        for parsed in [
+            {"jobs": {"job_1": {"condition": ["global:x", ">", "1"]}}},
+            page({"type": "text", "text": "hi", "condition": ["global:x", "=", "a"]}),
+            {"information": [{"condition": ["global:x", "=", "a"]}]},
+            {"information": {"elements": [{"condition": ["global:x", "=", "a"]}]}},
+            [{"condition": ["global:x", "=", "a"]}],
+            {"conditions": ["global:x", "=", "a"]},
+            {"condition": "global:x"},
+        ]:
+            with self.subTest(parsed=parsed):
+                self.assertWarnsOf(parsed, [])
+
+    def test_one_warning_per_name_in_a_file(self):
+        self.assertWarnsOf(conditions_page(["global:x", "=", "a", "||", "global:x", "=", "b"], information={"condition": ["global:x", "=", "c"]}), ["global:x"])
+
+    def test_a_release_with_bare_condition_names_bundles_with_warnings(self):
+        files = {
+            "protocol.json": {"name": "study"},
+            "flows/intro/__flow__.json": {"mode": "sequential", "condition": ["global:arm", "count=", 0]},
+            "flows/intro/1.json": conditions_page({"variable": "historical:mood|7", "comparator": "any", "value": "low"}),
+            "flows/intro/2.json": conditions_page(["${global:arm}", "=", "a"]),
+        }
+        with ProtocolDir(files) as src:
+            _, _, warnings = bundle.collect(src)
+        self.assertEqual([warning.split('"')[0:2] for warning in warnings], [["flows/intro/1.json: a condition reads ", "historical:mood|7"], ["flows/intro/__flow__.json: a condition reads ", "global:arm"]])
+
+    def test_main_writes_the_bundle_and_prints_the_warning(self):
+        files = {"protocol.json": {"name": "study"}, "flows/intro/1.json": conditions_page(["role", "=", "a"])}
+        with ProtocolDir(files) as src, tempfile.TemporaryDirectory() as out:
+            bundle_path = os.path.join(out, "bundle.json")
+            with mock.patch.object(sys, "argv", ["bundle.py", src, bundle_path]), contextlib.redirect_stdout(io.StringIO()) as printed:
+                bundle.main()
+            self.assertTrue(os.path.isfile(bundle_path))
+        self.assertIn('::warning::flows/intro/1.json: a condition reads "role" by its bare name; write "${role}"', printed.getvalue())
 
 
 if __name__ == "__main__":
