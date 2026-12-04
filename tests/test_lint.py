@@ -176,6 +176,10 @@ class OutputNameTests(unittest.TestCase):
                     with self.subTest(name=name):
                         self.assertEqual(bundle.lint_output_names("page.json", page({"type": "entry", "variable_name": name})), [])
 
+    def test_the_namespace_is_the_text_before_the_first_colon(self):
+        # The app saves "global:a:b" as the global "a:b" (FlowOutputs strips up to the first colon).
+        self.assertEqual(bundle.lint_output_names("page.json", page({"type": "entry", "variable_name": "global:a:b"})), [])
+
     def test_a_flow_local_name_has_no_colon_and_passes(self):
         for name in ["answer", "mood_today", "golbal", "foo", "code", "linking", "x|7", "a b"]:
             with self.subTest(name=name):
@@ -245,7 +249,7 @@ class OutputNameTests(unittest.TestCase):
                     self.assertEqual(bundle.lint_output_names("page.json", page({type_key: "HistoricText", "variable_name": name})), [])
 
     def test_a_historictext_element_is_not_held_to_the_output_namespaces(self):
-        # Its "variable_name" is the history it shows, not an output: a bare name is read as historical.
+        # Its "variable_name" names the history it shows, so the lint does not check it as an output name.
         self.assertEqual(bundle.lint_output_names("page.json", page({"type": "historictext", "variable_name": "foo:mood|7"})), [])
 
     def test_a_release_with_a_placeholder_output_name_fails(self):
@@ -301,7 +305,7 @@ class ConditionTests(unittest.TestCase):
     def test_the_warning_names_the_file_and_the_placeholder_to_write(self):
         self.assertEqual(
             bundle.lint_conditions("flows/intro/1.json", conditions_page([" global:x ", "=", "a"])),
-            ['flows/intro/1.json: a condition reads "global:x" by its bare name; write "${global:x}" once manifest.json\'s min_app_version is an app that reads ${...} in conditions (apps up to 3.5.0 read only the bare name)'],
+            ['flows/intro/1.json: a condition names the variable "global:x" bare; write "${global:x}" and set manifest.json\'s min_app_version to the first app release that reads ${...} in conditions (3.5.0 does not)'],
         )
 
     def test_a_placeholder_passes(self):
@@ -368,7 +372,7 @@ class ConditionTests(unittest.TestCase):
         }
         with ProtocolDir(files) as src:
             _, _, warnings = bundle.collect(src)
-        self.assertEqual([warning.split('"')[0:2] for warning in warnings], [["flows/intro/1.json: a condition reads ", "historical:mood|7"], ["flows/intro/__flow__.json: a condition reads ", "global:arm"]])
+        self.assertEqual([warning.split('"')[0:2] for warning in warnings], [["flows/intro/1.json: a condition names the variable ", "historical:mood|7"], ["flows/intro/__flow__.json: a condition names the variable ", "global:arm"]])
 
     def test_main_writes_the_bundle_and_prints_the_warning(self):
         files = {"protocol.json": {"name": "study"}, "flows/intro/1.json": conditions_page(["role", "=", "a"])}
@@ -377,7 +381,7 @@ class ConditionTests(unittest.TestCase):
             with mock.patch.object(sys, "argv", ["bundle.py", src, bundle_path]), contextlib.redirect_stdout(io.StringIO()) as printed:
                 bundle.main()
             self.assertTrue(os.path.isfile(bundle_path))
-        self.assertIn('::warning::flows/intro/1.json: a condition reads "role" by its bare name; write "${role:type}"', printed.getvalue())
+        self.assertIn('::warning::flows/intro/1.json: a condition names the variable "role" bare; write "${role:type}"', printed.getvalue())
 
 
 class RoleTypeAndGroupTests(unittest.TestCase):
@@ -417,7 +421,7 @@ class RoleTypeAndGroupTests(unittest.TestCase):
             with self.subTest(name=name):
                 warnings = bundle.lint_conditions("page.json", conditions_page([name, "=", "a"]))
                 self.assertEqual(len(warnings), 1, warnings)
-                self.assertIn(f'a condition reads "{name}" by its bare name; write "{written}" once', warnings[0])
+                self.assertIn(f'a condition names the variable "{name}" bare; write "{written}" and set', warnings[0])
 
     def test_a_ref_path_names_role_type_and_group_as_written(self):
         # The server maps the names in "variables" to a participant's roles (azure-iac #417).
