@@ -64,6 +64,13 @@ release on a placeholder in any other namespace (the retired `variant:` among th
 `code` does not have, or on one nested in another, since the app would leave each as written. A
 placeholder that never closes is a warning.
 
+A placeholder only reads a value. A flow element names its output bare, in `variable_name` (or
+`VariableName`, or `variable`): `global:x`, `historical:x`, `role:`, `linking:` or a name local to
+the flow. The app reads an output named `${global:x}` as namespace `${global` and saves nothing, so
+a placeholder in an element's output name fails the release too. Conditions read variables and
+take either form; a `historictext` element's `variable_name` is the history it shows, so it may be
+a placeholder.
+
 `protocol.json` may declare its variables once:
 
 ```json

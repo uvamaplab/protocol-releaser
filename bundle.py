@@ -117,6 +117,55 @@ def lint_placeholders(rel, parsed, declared):
     return errors, warnings
 
 
+# Where a flow page's element names its output, as the app reads it (digital-trails
+# IFlowElement.Parse): the first of these keys the element has, matched case aside. The app saves
+# an output under the namespace before its first colon (FlowOutputs), so the name is bare:
+# "global:x", "historical:x", "role:", "linking:" or a flow-local name. Nothing resolves a
+# placeholder in it, so "${global:x}" has the namespace "${global" and is silently not saved.
+OUTPUT_NAME_KEYS = ("variablename", "variable_name", "variable")
+
+
+def page_elements(parsed):
+    """
+    The elements whose outputs a flow page saves: the objects in the "elements" list at the top of
+    the file, as the app reads a page (FlowPageModel.Elements). Elements in its "information"
+    popup save nothing, and a "variable" anywhere else (a condition's left side, say) is not an
+    output name.
+    """
+    if not isinstance(parsed, dict):
+        return
+    for key, value in parsed.items():
+        if key.lower() == "elements" and isinstance(value, list):
+            yield from (element for element in value if isinstance(element, dict))
+
+
+def output_name(element):
+    """The key an element names its output in and the name, or (None, None) for none."""
+    for wanted in OUTPUT_NAME_KEYS:
+        for key, value in element.items():
+            if key.lower() == wanted:
+                return key, value
+    return None, None
+
+
+def lint_output_names(rel, parsed):
+    """
+    An element's output name holding a placeholder is an error: the app takes the name as written,
+    so it saves nothing ("${global:x}") or saves under the placeholder's text ("global:${global:arm}").
+    A historictext element is left alone, since its "variable_name" is the historical variable it
+    shows, read like a placeholder ("${historical:mood|7}" works), not an output.
+    """
+    errors = []
+    for index, element in enumerate(page_elements(parsed)):
+        kind = next((value for key, value in element.items() if key.lower() == "type"), None)
+        if isinstance(kind, str) and kind.lower() == "historictext":
+            continue
+        key, name = output_name(element)
+        if isinstance(name, str) and "${" in name:
+            errors.append(f'{rel}: element {index} names its output "{name}" in "{key}", but the app reads an output name as written, never as a placeholder: output names take the bare form, such as global:x, historical:x or role:')
+    return errors
+
+
 def is_file_path(path):
     return "://" not in path
 
@@ -211,6 +260,7 @@ def collect(src):
                     continue
         file_errors, file_warnings = lint_placeholders(rel, parsed, declared or {})
         errors.extend(file_errors)
+        errors.extend(lint_output_names(rel, parsed))
         warnings.extend(file_warnings)
     if errors:
         sys.exit("\n".join(errors))
