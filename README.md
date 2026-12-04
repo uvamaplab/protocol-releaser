@@ -79,14 +79,16 @@ element's `variable_name` names the history it shows, so the lint does not check
 name.
 
 In a condition, protocols are moving from the bare name to `${...}`, the notation for reading a
-value: `["${global:x}", "=", "a"]` rather than `["global:x", "=", "a"]`. Apps up to 3.5.0 read
-only the bare name there, so a protocol switches once `manifest.json`'s `min_app_version` is an
-app that reads `${...}` in conditions, and until then a bare name is a warning, not a failure.
-`bundle.py` warns on an operand the app reads as a bare variable: `global:x`, `global://x`,
-`historical:x` (with or without `|N`), `role` or `role:x`, matched case aside. Values and `${...}`
-operands pass. It reads conditions where the app does: the `condition` at the top of a page or a
-`__flow__.json`, and in a page's `information`, as a list (`[left, comparator, right]`, chained by
-`&&` or `||`) or an object (`left` and `right`, or the older `variable` and `value`).
+value: `["${global:x}", "=", "a"]` rather than `["global:x", "=", "a"]`. App 3.5.0 reads no
+`${...}` and no role in a condition: an operand names a global or historical variable there only
+when it starts with `global:` or `historical:`, in lower case and with no leading space. So a
+protocol switches once `manifest.json`'s `min_app_version` reaches the first app release that
+reads `${...}` in conditions, and until then a bare name is a warning, not a failure. `bundle.py`
+warns on an operand naming a variable bare, matched case aside: `global:x`, `global://x`,
+`historical:x` (with or without `|N`), `role` or `role:x`. Values and `${...}` operands pass. It
+reads conditions where the app does: the `condition` at the top of a page or a `__flow__.json`,
+and in a page's `information`, as a list (`[left, comparator, right]`, chained by `&&` or `||`)
+or an object (`left` and `right`, or the older `variable` and `value`).
 
 `protocol.json` may declare its variables once:
 

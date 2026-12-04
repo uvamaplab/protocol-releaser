@@ -183,8 +183,9 @@ def lint_output_names(rel, parsed):
 # condition at all; or an object with "left" and "right", or "variable" and "value", the older
 # names for the same two sides (IFlowCondition.Parse, FlowCondition).
 CONDITION_OPERAND_KEYS = {"left", "right", "variable", "value"}
-# The namespaces whose bare names a condition operand reads as a variable (VariableRef.TryParseReference):
-# "global:x", "global://x", "historical:x", "historical:x|7", "role" (the type role) and "role:x".
+# The namespaces whose bare names a condition operand reads as a variable in the app's develop
+# branch (VariableRef.TryParseReference): "global:x", "global://x", "historical:x", "historical:x|7",
+# "role" (the type role) and "role:x". App 3.5.0 reads only "global:" and "historical:", lower case.
 BARE_NAMESPACES = {"global", "historical", "role"}
 
 
@@ -230,16 +231,16 @@ def bare_name(operand):
 def lint_conditions(rel, parsed):
     """
     A condition operand naming a variable bare ("global:x") is a warning: protocols are moving to
-    "${global:x}", the notation for reading a value, but apps up to 3.5.0 read only the bare name
-    in a condition, so a protocol switches only once its manifest.json's min_app_version is an app
-    that reads ${...} there (digital-trails #823 and #835).
+    "${global:x}", the notation for reading a value, but app 3.5.0 reads no ${...} in a condition,
+    so a protocol switches only once its manifest.json's min_app_version reaches the first app
+    release that does (digital-trails #823 and #835).
     """
     warnings = []
     for condition in conditions(parsed):
         for operand in condition_operands(condition):
             name = bare_name(operand)
             if name is not None:
-                warnings.append(f'{rel}: a condition reads "{name}" by its bare name; write "${{{name}}}" once manifest.json\'s min_app_version is an app that reads ${{...}} in conditions (apps up to 3.5.0 read only the bare name)')
+                warnings.append(f'{rel}: a condition names the variable "{name}" bare; write "${{{name}}}" and set manifest.json\'s min_app_version to the first app release that reads ${{...}} in conditions (3.5.0 does not)')
     return list(dict.fromkeys(warnings))
 
 

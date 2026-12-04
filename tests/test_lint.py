@@ -305,7 +305,7 @@ class ConditionTests(unittest.TestCase):
     def test_the_warning_names_the_file_and_the_placeholder_to_write(self):
         self.assertEqual(
             bundle.lint_conditions("flows/intro/1.json", conditions_page([" global:x ", "=", "a"])),
-            ['flows/intro/1.json: a condition reads "global:x" by its bare name; write "${global:x}" once manifest.json\'s min_app_version is an app that reads ${...} in conditions (apps up to 3.5.0 read only the bare name)'],
+            ['flows/intro/1.json: a condition names the variable "global:x" bare; write "${global:x}" and set manifest.json\'s min_app_version to the first app release that reads ${...} in conditions (3.5.0 does not)'],
         )
 
     def test_a_placeholder_passes(self):
@@ -372,7 +372,7 @@ class ConditionTests(unittest.TestCase):
         }
         with ProtocolDir(files) as src:
             _, _, warnings = bundle.collect(src)
-        self.assertEqual([warning.split('"')[0:2] for warning in warnings], [["flows/intro/1.json: a condition reads ", "historical:mood|7"], ["flows/intro/__flow__.json: a condition reads ", "global:arm"]])
+        self.assertEqual([warning.split('"')[0:2] for warning in warnings], [["flows/intro/1.json: a condition names the variable ", "historical:mood|7"], ["flows/intro/__flow__.json: a condition names the variable ", "global:arm"]])
 
     def test_main_writes_the_bundle_and_prints_the_warning(self):
         files = {"protocol.json": {"name": "study"}, "flows/intro/1.json": conditions_page(["role", "=", "a"])}
@@ -381,7 +381,7 @@ class ConditionTests(unittest.TestCase):
             with mock.patch.object(sys, "argv", ["bundle.py", src, bundle_path]), contextlib.redirect_stdout(io.StringIO()) as printed:
                 bundle.main()
             self.assertTrue(os.path.isfile(bundle_path))
-        self.assertIn('::warning::flows/intro/1.json: a condition reads "role" by its bare name; write "${role}"', printed.getvalue())
+        self.assertIn('::warning::flows/intro/1.json: a condition names the variable "role" bare; write "${role}"', printed.getvalue())
 
 
 if __name__ == "__main__":
