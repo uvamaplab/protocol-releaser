@@ -50,20 +50,28 @@ warning.
 
 Placeholders are `${namespace:name,default}`, the same in the app (digital-trails, `CLAUDE.md`
 "Protocol variables"), on the server (azure-iac, `ParticipantProtocols`) and here. The namespaces
-are `global` (a participant's study variable), `role` (their one type role; `role:prefix` the
-value of their group role under that prefix), `historical` (a historical variable, in flows) and
-`code`. `${code:env}` is the study's environment: the enrolled code document's `env` (`prod`,
-`test`), which the app trims and lower-cases; `${code:env,prod}` reads `prod` while it is unset.
-`env` is the only name `code` has: `${code}` and `${code:study}` are unknown. Once azure-iac #416
-is deployed, the server resolves `${code:env}` the same way, from the participant's code document;
-until then it reads it as unset, so where a `$ref` path names it, the server picks the `resolved`
-entry where `code:env` is `""`.
+are `global` (a participant's study variable), `role` (`${role:type}` is their one type role),
+`group` (`${group:prefix}` is the value of their group role under that prefix), `historical` (a
+historical variable, in flows) and `code`. `${code:env}` is the study's environment: the enrolled
+code document's `env` (`prod`, `test`), which the app trims and lower-cases; `${code:env,prod}`
+reads `prod` while it is unset. `env` is the only name `code` has: `${code}` and `${code:study}`
+are unknown. Once azure-iac #416 is deployed, the server resolves `${code:env}` the same way, from
+the participant's code document; until then it reads it as unset, so where a `$ref` path names
+it, the server picks the `resolved` entry where `code:env` is `""`.
 
 Everything after the first comma is the default; whitespace inside the braces is ignored; names
 match case aside. `bundle.py` lints every `.json` under `src`, flows included, and fails the
 release on a placeholder in any other namespace (the retired `variant:` among them), on a name
 `code` does not have, or on one nested in another, since the app would leave each as written. A
 placeholder that never closes is a warning.
+
+`${role}` and `${role:prefix}` are the older forms of `${role:type}` and `${group:prefix}`. They
+still resolve, so each is a warning naming the new form, to write once `manifest.json`'s
+`min_app_version` is an app that reads it. `role:type` always means the type role, never a group
+role under the prefix `type`. `${group}` names no group and fails the release, as `${global}`
+does. A `$ref` path names these variables as written: `${role:type}` and `${group:site}` put
+`role:type` and `group:site` in `variables`, which the server maps to the participant's roles
+(azure-iac #417).
 
 A placeholder only reads a value. A flow element names its output bare, in `variable_name` (or
 `VariableName`, or `variable`): `global:x`, `historical:x`, `role:`, `linking:` or a name local to
@@ -80,10 +88,11 @@ value: `["${global:x}", "=", "a"]` rather than `["global:x", "=", "a"]`. Apps up
 only the bare name there, so a protocol switches once `manifest.json`'s `min_app_version` is an
 app that reads `${...}` in conditions, and until then a bare name is a warning, not a failure.
 `bundle.py` warns on an operand the app reads as a bare variable: `global:x`, `global://x`,
-`historical:x` (with or without `|N`), `role` or `role:x`, matched case aside. Values and `${...}`
-operands pass. It reads conditions where the app does: the `condition` at the top of a page or a
-`__flow__.json`, and in a page's `information`, as a list (`[left, comparator, right]`, chained by
-`&&` or `||`) or an object (`left` and `right`, or the older `variable` and `value`).
+`historical:x` (with or without `|N`), `role` or `role:x`, matched case aside, and names the form
+to write, a role as `${role:type}` or `${group:x}`. Values and `${...}` operands pass. It reads
+conditions where the app does: the `condition` at the top of a page or a `__flow__.json`, and in a
+page's `information`, as a list (`[left, comparator, right]`, chained by `&&` or `||`) or an
+object (`left` and `right`, or the older `variable` and `value`).
 
 `protocol.json` may declare its variables once:
 
