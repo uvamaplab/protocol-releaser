@@ -14,8 +14,11 @@ MISSING = ""
 # and the server (azure-iac ParticipantProtocols): ${namespace:name,default}. These are the
 # namespaces a placeholder may read from; anything else never resolves, so it fails the release.
 # code holds one name, env (the enrolled code document's env), so ${code} and ${code:study} fail too.
-NAMESPACES = {"global", "role", "historical", "code"}
+# ${role:type} is the participant's type role and ${group:x} the value of their group role under
+# prefix x; the older ${role} and ${role:x} still resolve to the same, but warn.
+NAMESPACES = {"global", "role", "group", "historical", "code"}
 CODE_NAMES = {"env"}
+TYPE_ROLE = "type"
 
 
 def is_ref(node):
@@ -53,6 +56,25 @@ def parse_token(token):
 def namespace_of(name):
     """The namespace of a variable name: "global:arm" gives "global", a bare "role" gives "role"."""
     return name.partition(":")[0].strip().lower()
+
+
+def role_name(name):
+    """What a role reference names after its colon, trimmed: "" for "role", "type" for "role:type"."""
+    return name.partition(":")[2].lstrip("/").strip()
+
+
+def written_form(reference):
+    """
+    The placeholder to write for a reference such as "global:x" or "role:hospital, uva": the type
+    role as ${role:type} rather than ${role}, and the group role under x as ${group:x} rather than
+    ${role:x}, its default kept; any other reference as it is.
+    """
+    name, default = parse_token(reference)
+    if namespace_of(name) != "role":
+        return "${" + reference + "}"
+    role = role_name(name)
+    name = f"role:{TYPE_ROLE}" if role.lower() in ("", TYPE_ROLE) else f"group:{role}"
+    return "${" + name + ("" if default is None else f",{default}") + "}"
 
 
 def declared_variables(protocol):
@@ -93,7 +115,7 @@ def lint_placeholders(rel, parsed, declared):
     Every ${...} in the file, checked against the language: an unknown namespace (including the
     retired variant:), a name code: does not have, or a nested placeholder is an error, since the
     app would leave it as written; a global the protocol declares nothing about is a warning once
-    it declares any.
+    it declares any, and so are the older ${role} and ${role:x}, now ${role:type} and ${group:x}.
     """
     errors, warnings = [], []
     for text in strings(parsed):
@@ -110,7 +132,10 @@ def lint_placeholders(rel, parsed, declared):
             elif namespace == "code" and name.partition(":")[2].lstrip("/").strip().lower() not in CODE_NAMES:
                 # As the app reads it (VariableRef.Parse): "code://env" is the older spelling of "code:env".
                 errors.append(f'{rel}: "${{{token}}}" names nothing in "code", whose only variable is env (${{code:env}})')
-            elif namespace == "global" and name.partition(":")[2].strip() == "":
+            elif namespace == "role" and role_name(name).lower() != TYPE_ROLE:
+                role = "the type role" if role_name(name) == "" else f"the group role under {role_name(name)}"
+                warnings.append(f'{rel}: "${{{token}}}" is the older way to write {role}; write "{written_form(token)}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too')
+            elif namespace in ("global", "group") and name.partition(":")[2].strip() == "":
                 errors.append(f'{rel}: "${{{token}}}" names no variable')
             elif namespace == "global" and declared and name.lower() not in {key.lower() for key in declared}:
                 warnings.append(f'{rel}: "${{{token}}}" is not declared in {PROTOCOL}\'s "variables"')
@@ -240,7 +265,7 @@ def lint_conditions(rel, parsed):
         for operand in condition_operands(condition):
             name = bare_name(operand)
             if name is not None:
-                warnings.append(f'{rel}: a condition names the variable "{name}" bare; write "${{{name}}}" and set manifest.json\'s min_app_version to the first app release that reads ${{...}} in conditions (3.5.0 does not)')
+                warnings.append(f'{rel}: a condition names the variable "{name}" bare; write "{written_form(name)}" and set manifest.json\'s min_app_version to the first app release that reads it in conditions (3.5.0 does not)')
     return list(dict.fromkeys(warnings))
 
 
