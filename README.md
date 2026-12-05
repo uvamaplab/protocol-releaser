@@ -62,10 +62,12 @@ picks the `resolved` entry where `code:env` is `""`, which exists only where the
 default (`${code:env,prod}`); without one it finds no entry and resolves no protocol.
 
 Everything after the first comma is the default; whitespace inside the braces is ignored; names
-match case aside. `bundle.py` lints every `.json` under `src`, flows included, and fails the
+match case aside. `lint.py` checks every `.json` under `src`, flows included, and fails the
 release on a placeholder in any other namespace (the retired `variant:` among them), on a name
 `code` does not have, or on one nested in another, since the app would leave each as written. A
-placeholder that never closes is a warning.
+placeholder that never closes is a warning. The action runs `lint.py` as its own step, once file
+names are lower-cased and before any media is processed, so a protocol that fails it fails in
+seconds; `bundle.py` then checks only what building `bundle.json` needs, above.
 
 A placeholder only reads a value. A flow element names its output bare, in `variable_name` (or
 `VariableName`, or `variable`): `global:x`, `historical:x`, `role:`, `linking:` or a name local to
@@ -83,7 +85,7 @@ value: `["${global:x}", "=", "a"]` rather than `["global:x", "=", "a"]`. App 3.5
 `${...}` and no role in a condition: an operand names a global or historical variable there only
 when it starts with `global:` or `historical:`, in lower case and with no leading space. So a
 protocol switches once `manifest.json`'s `min_app_version` reaches the first app release that
-reads `${...}` in conditions, and until then a bare name is a warning, not a failure. `bundle.py`
+reads `${...}` in conditions, and until then a bare name is a warning, not a failure. `lint.py`
 warns on an operand naming a variable bare, matched case aside: `global:x`, `global://x`,
 `historical:x` (with or without `|N`), `role` or `role:x`. Values and `${...}` operands pass. It
 reads conditions where the app does: the `condition` at the top of a page or a `__flow__.json`,
