@@ -175,6 +175,75 @@ def lint_output_names(rel, parsed):
     return errors
 
 
+# Where the app reads a flow condition (digital-trails FlowPageModel and IFlowSource): the
+# "condition" at the top of a page or of a flow's __flow__.json, and the one in a page's
+# "information" popup, which the app parses but never evaluates. Keys match case aside, as the app
+# deserializes them. A condition is a list, [left, comparator, right], chained by "&&" or "||" into
+# [left, comparator, right, "&&", left, comparator, right] and so on, any other length being no
+# condition at all; or an object with "left" and "right", or "variable" and "value", the older
+# names for the same two sides (IFlowCondition.Parse, FlowCondition).
+CONDITION_OPERAND_KEYS = {"left", "right", "variable", "value"}
+# The namespaces whose bare names a condition operand reads as a variable in the app's develop
+# branch (VariableRef.TryParseReference): "global:x", "global://x", "historical:x", "historical:x|7",
+# "role" (the type role) and "role:x". App 3.5.0 reads only "global:" and "historical:", lower case.
+BARE_NAMESPACES = {"global", "historical", "role"}
+
+
+def conditions(parsed):
+    """The conditions a file holds where the app reads one: at its top and in its "information"."""
+    if not isinstance(parsed, dict):
+        return
+    for key, value in parsed.items():
+        if key.lower() == "condition":
+            yield value
+        elif key.lower() == "information" and isinstance(value, dict):
+            yield from (inner for name, inner in value.items() if name.lower() == "condition")
+
+
+def condition_operands(condition):
+    """The two sides of each comparison in a condition, as the app splits it."""
+    if isinstance(condition, list):
+        if len(condition) >= 3 and (len(condition) - 3) % 4 == 0:
+            for start in range(0, len(condition), 4):
+                yield condition[start]
+                yield condition[start + 2]
+    elif isinstance(condition, dict):
+        yield from (value for key, value in condition.items() if key.lower() in CONDITION_OPERAND_KEYS)
+
+
+def bare_name(operand):
+    """
+    The operand, trimmed, when the app reads it as a variable named bare, else None: text whose
+    part before the first comma has a namespace a condition reads bare (before the first colon,
+    trimmed, case aside) and a name after it, as VariableRef.Parse splits it. A role needs no name:
+    a bare "role" is the type role. A placeholder is never bare, since its namespace starts "${".
+    """
+    if not isinstance(operand, str):
+        return None
+    text = operand.strip()
+    namespace, _, name = text.partition(",")[0].partition(":")
+    namespace = namespace.strip().lower()
+    if namespace in BARE_NAMESPACES and (namespace == "role" or name.lstrip("/").strip()):
+        return text
+    return None
+
+
+def lint_conditions(rel, parsed):
+    """
+    A condition operand naming a variable bare ("global:x") is a warning: protocols are moving to
+    "${global:x}", the notation for reading a value, but app 3.5.0 reads no ${...} in a condition,
+    so a protocol switches only once its manifest.json's min_app_version reaches the first app
+    release that does (digital-trails #823 and #835).
+    """
+    warnings = []
+    for condition in conditions(parsed):
+        for operand in condition_operands(condition):
+            name = bare_name(operand)
+            if name is not None:
+                warnings.append(f'{rel}: a condition names the variable "{name}" bare; write "${{{name}}}" and set manifest.json\'s min_app_version to the first app release that reads ${{...}} in conditions (3.5.0 does not)')
+    return list(dict.fromkeys(warnings))
+
+
 def is_file_path(path):
     return "://" not in path
 
@@ -271,6 +340,7 @@ def collect(src):
         errors.extend(file_errors)
         errors.extend(lint_output_names(rel, parsed))
         warnings.extend(file_warnings)
+        warnings.extend(lint_conditions(rel, parsed))
     if errors:
         sys.exit("\n".join(errors))
     return files, values, warnings
