@@ -168,18 +168,27 @@ class OutputNameTests(unittest.TestCase):
         self.assertEqual(len(lint.lint_output_names("page.json", {"Elements": [{"type": "entry", "variable_name": "${global:x}"}]})), 1)
 
     def test_bare_output_names_pass(self):
-        for name in ["global:x", "historical:x", "role:", "role:hospital", "linking:", "answer", "", None, 3]:
+        for name in ["global:x", "historical:x", "linking:", "answer", "", None, 3]:
             with self.subTest(name=name):
                 self.assertEqual(lint.lint_output_names("page.json", page({"type": "entry", "variable_name": name})), [])
 
     def test_an_unknown_namespace_as_an_output_name_fails(self):
-        for name, namespace in [("golbal:mood", "golbal"), ("foo:x", "foo"), ("code:env", "code"), ("variant:arm", "variant"), ("Hist orical:x", "hist orical"), (":x", ""), ("foo:", "foo"), ("Foo:global:x", "foo")]:
+        for name, namespace in [("golbal:mood", "golbal"), ("foo:x", "foo"), ("code:env", "code"), ("variant:arm", "variant"), ("Hist orical:x", "hist orical"), (":x", ""), ("foo:", "foo"), ("Foo:global:x", "foo"), ("roles:x", "roles")]:
             with self.subTest(name=name):
                 errors = lint.lint_output_names("page.json", page({"type": "text", "text": "hi"}, {"type": "entry", "variable_name": name}))
-                self.assertEqual(errors, [f'page.json: element 1 names its output "{name}" in "variable_name", but "{namespace}" is not an output namespace (global, historical, linking, role): a colon in an output name names the namespace it is saved in, and a flow-local name has no colon'])
+                self.assertEqual(errors, [f'page.json: element 1 names its output "{name}" in "variable_name", but "{namespace}" is not an output namespace (global, historical, linking): a colon in an output name names the namespace it is saved in, and a flow-local name has no colon'])
+
+    def test_a_role_output_fails_case_aside(self):
+        # Roles are set only by invitations and the portal, so a role output fails whatever follows
+        # the colon, with its own message rather than as an unknown namespace.
+        for written in ["role", "ROLE", "Role", " Role "]:
+            for name in [f"{written}:", f"{written}:type", f"{written}:school", f"{written}://x", f"{written}:hospital:uva"]:
+                with self.subTest(name=name):
+                    errors = lint.lint_output_names("page.json", page({"type": "text", "text": "hi"}, {"type": "entry", "variable_name": name}))
+                    self.assertEqual(errors, [f'page.json: element 1 names its output "{name}" in "variable_name", but a flow can no longer set a participant\'s roles: roles are set by invitations or the portal'])
 
     def test_every_output_namespace_passes_case_aside(self):
-        for namespace in ["global", "historical", "role", "linking"]:
+        for namespace in ["global", "historical", "linking"]:
             for written in [namespace, namespace.upper(), namespace.title(), f" {namespace.title()} "]:
                 for name in [f"{written}:", f"{written}:x", f"{written}://x"]:
                     with self.subTest(name=name):
@@ -190,7 +199,7 @@ class OutputNameTests(unittest.TestCase):
         self.assertEqual(lint.lint_output_names("page.json", page({"type": "entry", "variable_name": "global:a:b"})), [])
 
     def test_a_flow_local_name_has_no_colon_and_passes(self):
-        for name in ["answer", "mood_today", "golbal", "foo", "code", "linking", "x|7", "a b"]:
+        for name in ["answer", "mood_today", "golbal", "foo", "code", "linking", "role", "x|7", "a b"]:
             with self.subTest(name=name):
                 self.assertEqual(lint.lint_output_names("page.json", page({"type": "entry", "variable_name": name})), [])
 
@@ -288,6 +297,23 @@ class OutputNameTests(unittest.TestCase):
             errors, _ = lint.lint_files(src)
         self.assertEqual(len(errors), 1, errors)
         self.assertIn('flows/intro/1.json: element 0 names its output "golbal:mood" in "variable_name", but "golbal" is not an output namespace', errors[0])
+
+    def test_a_release_with_role_outputs_fails_whatever_its_min_app_version(self):
+        files = {
+            "protocol.json": {"name": "study"},
+            "manifest.json": {"min_app_version": "3.0.0"},
+            "flows/configs_test/1.json": page({"type": "buttons", "buttons": ["Child", "Parent"], "variable_name": "role:type"}),
+            "flows/configs_test/2.json": page({"type": "buttons", "buttons": ["a", "b"], "variable_name": "role:school"}),
+        }
+        with ProtocolDir(files) as src:
+            errors, _ = lint.lint_files(src)
+            with mock.patch.object(sys, "argv", ["lint.py", src]), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as failed:
+                lint.main()
+        self.assertEqual(errors, [
+            'flows/configs_test/1.json: element 0 names its output "role:type" in "variable_name", but a flow can no longer set a participant\'s roles: roles are set by invitations or the portal',
+            'flows/configs_test/2.json: element 0 names its output "role:school" in "variable_name", but a flow can no longer set a participant\'s roles: roles are set by invitations or the portal',
+        ])
+        self.assertEqual(failed.exception.code, "\n".join(errors))
 
 
 BARE = ["global:x", "global://x", "historical:x", "historical:x|7", "role", "role:", "role:hospital", " Global : X ", "GLOBAL://x", "Historical:Mood|7", "ROLE", "role:hospital, uva"]
