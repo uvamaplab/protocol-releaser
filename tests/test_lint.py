@@ -1,0 +1,136 @@
+"""
+Tests for bundle.py's lint of the variable language. Run from the repository root:
+
+    uv run python -m unittest discover -s tests
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import bundle  # noqa: E402
+
+
+def lint(*texts, declared=None):
+    """The errors and warnings for a file whose strings are texts."""
+    return bundle.lint_placeholders("flow.json", {"elements": [{"text": text} for text in texts]}, declared or {})
+
+
+class ProtocolDir:
+    """A protocol's src directory in a temporary directory, from {relative path: JSON value}."""
+
+    def __init__(self, files):
+        self._temp = tempfile.TemporaryDirectory()
+        self.src = self._temp.name
+        for rel, content in files.items():
+            full = os.path.join(self.src, *rel.split("/"))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as handle:
+                json.dump(content, handle)
+
+    def __enter__(self):
+        return self.src
+
+    def __exit__(self, *_):
+        self._temp.cleanup()
+
+
+class CodeEnvTests(unittest.TestCase):
+    def test_code_env_passes(self):
+        for text in ["${code:env}", "${code:env,prod}", "${ code : ENV , prod }", "${CODE:Env}", "${code://env}", "api-${code:env}.example.org"]:
+            with self.subTest(text=text):
+                self.assertEqual(lint(text), ([], []))
+
+    def test_any_other_code_name_fails(self):
+        for text in ["${code}", "${code:}", "${code:study}", "${code:study,prod}", "${ code : Study }", "${code:env|7}"]:
+            with self.subTest(text=text):
+                errors, warnings = lint(text)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(f'"{text}"', errors[0])
+                self.assertIn("only variable is env", errors[0])
+                self.assertEqual(warnings, [])
+
+    def test_code_env_is_never_reported_as_undeclared(self):
+        declared = bundle.declared_variables({"variables": {"arm": {"values": ["a", "b"]}}})
+        self.assertEqual(lint("${code:env}", declared=declared), ([], []))
+
+    def test_a_release_with_code_env_bundles(self):
+        files = {"protocol.json": {"name": "${code:env,prod}", "flows": "flow://intro"}, "flows/intro/1.json": {"elements": [{"type": "text", "text": "${code:env}"}]}}
+        with ProtocolDir(files) as src:
+            _, _, warnings = bundle.collect(src)
+        self.assertEqual(warnings, [])
+
+    def test_a_release_with_an_unknown_code_name_fails(self):
+        files = {"protocol.json": {"name": "study"}, "flows/intro/1.json": {"elements": [{"type": "text", "text": "${code:study}"}]}}
+        with ProtocolDir(files) as src, self.assertRaises(SystemExit) as failed:
+            bundle.collect(src)
+        self.assertIn('flows/intro/1.json: "${code:study}"', str(failed.exception.code))
+
+    def test_a_ref_path_with_code_env_resolves_per_file_found(self):
+        # Like any other variable in a path: its values are the file names the pattern matches and
+        # the default, and "" (unset) resolves only through the default.
+        files = {
+            "protocol.json": {"settings": {"type": "ref", "path": "settings/${code:env,prod}.json"}},
+            "settings/prod.json": {"api": "prod"},
+            "settings/test.json": {"api": "test"},
+        }
+        with ProtocolDir(files) as src:
+            found, values, _ = bundle.collect(src)
+        names, resolved = bundle.resolve_all(found, values)
+        self.assertEqual(names, ["code:env"])
+        self.assertEqual(values, {"code:env": {"prod", "test"}})
+        self.assertEqual({key: json.loads(text)["settings"]["api"] for key, text in resolved.items()}, {"prod": "prod", "test": "test", "": "prod"})
+
+    def test_a_ref_path_with_code_env_and_no_default_has_no_unset_entry(self):
+        files = {
+            "protocol.json": {"settings": {"type": "ref", "path": "settings/${code:env}.json"}},
+            "settings/prod.json": {"api": "prod"},
+            "settings/test.json": {"api": "test"},
+        }
+        with ProtocolDir(files) as src:
+            found, values, _ = bundle.collect(src)
+        _, resolved = bundle.resolve_all(found, values)
+        self.assertEqual(sorted(resolved), ["prod", "test"])
+
+
+class NamespaceTests(unittest.TestCase):
+    """The namespaces #14 lints, unchanged by code:."""
+
+    def test_known_namespaces_pass(self):
+        for text in ["${global:arm}", "${global:arm, control}", "${ GLOBAL : Arm }", "${role}", "${role:hospital}", "${historical:mood}", "${historical:mood|7}"]:
+            with self.subTest(text=text):
+                self.assertEqual(lint(text), ([], []))
+
+    def test_unknown_namespaces_fail(self):
+        for text in ["${variant:arm}", "${env}", "${study:code}", "${random_time,15:00}"]:
+            with self.subTest(text=text):
+                errors, _ = lint(text)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("which is not a variable namespace (code, global, historical, role)", errors[0])
+
+    def test_a_global_naming_nothing_fails(self):
+        for text in ["${global}", "${global:}", "${global: ,x}"]:
+            with self.subTest(text=text):
+                errors, _ = lint(text)
+                self.assertEqual(errors, [f'flow.json: "{text}" names no variable'])
+
+    def test_a_nested_placeholder_fails(self):
+        errors, _ = lint("${global:${global:arm}}")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("nests one placeholder in another", errors[0])
+
+    def test_an_unclosed_placeholder_warns(self):
+        self.assertEqual(lint("hello ${global:arm"), ([], ['flow.json: "hello ${global:arm" opens a placeholder it never closes']))
+
+    def test_an_undeclared_global_warns_once_any_is_declared(self):
+        declared = bundle.declared_variables({"variables": {"arm": {"values": ["a", "b"]}}})
+        self.assertEqual(lint("${global:ARM}", declared=declared), ([], []))
+        self.assertEqual(lint("${global:other}", declared=declared)[1], ['flow.json: "${global:other}" is not declared in protocol.json\'s "variables"'])
+        self.assertEqual(lint("${global:other}"), ([], []))
+
+
+if __name__ == "__main__":
+    unittest.main()

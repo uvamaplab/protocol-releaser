@@ -13,7 +13,9 @@ MISSING = ""
 # The variable language, shared with the app (digital-trails CLAUDE.md, "Protocol variables")
 # and the server (azure-iac ParticipantProtocols): ${namespace:name,default}. These are the
 # namespaces a placeholder may read from; anything else never resolves, so it fails the release.
-NAMESPACES = {"global", "role", "historical"}
+# code holds one name, env (the enrolled code document's env), so ${code} and ${code:study} fail too.
+NAMESPACES = {"global", "role", "historical", "code"}
+CODE_NAMES = {"env"}
 
 
 def is_ref(node):
@@ -89,8 +91,9 @@ def strings(node):
 def lint_placeholders(rel, parsed, declared):
     """
     Every ${...} in the file, checked against the language: an unknown namespace (including the
-    retired variant:) or a nested placeholder is an error, since the app would leave it as
-    written; a global the protocol declares nothing about is a warning once it declares any.
+    retired variant:), a name code: does not have, or a nested placeholder is an error, since the
+    app would leave it as written; a global the protocol declares nothing about is a warning once
+    it declares any.
     """
     errors, warnings = [], []
     for text in strings(parsed):
@@ -104,6 +107,9 @@ def lint_placeholders(rel, parsed, declared):
             namespace = namespace_of(name)
             if namespace not in NAMESPACES:
                 errors.append(f'{rel}: "${{{token}}}" reads from "{namespace}", which is not a variable namespace ({", ".join(sorted(NAMESPACES))})')
+            elif namespace == "code" and name.partition(":")[2].lstrip("/").strip().lower() not in CODE_NAMES:
+                # As the app reads it (VariableRef.Parse): "code://env" is the older spelling of "code:env".
+                errors.append(f'{rel}: "${{{token}}}" names nothing in "code", whose only variable is env (${{code:env}})')
             elif namespace == "global" and name.partition(":")[2].strip() == "":
                 errors.append(f'{rel}: "${{{token}}}" names no variable')
             elif namespace == "global" and declared and name.lower() not in {key.lower() for key in declared}:

@@ -51,12 +51,21 @@ warning.
 Placeholders are `${namespace:name,default}`, the same in the app (digital-trails, `CLAUDE.md`
 "Protocol variables"), on the server (azure-iac, `ParticipantProtocols`) and here. The namespaces
 are `global` (a participant's study variable), `role` (their one type role; `role:prefix` the
-value of their group role under that prefix) and `historical` (a historical variable, in flows).
+value of their group role under that prefix), `historical` (a historical variable, in flows) and
+`code`. `${code:env}` is the study's environment: the enrolled code document's `env` (`prod`,
+`test`), which the app trims and lower-cases; `${code:env,prod}` reads `prod` while it is unset.
+`env` is the only name `code` has: `${code}` and `${code:study}` are unknown. Once azure-iac #416
+is deployed, the server resolves `${code:env}` from the participant's code document, though in a
+`$ref` path it misses some spellings the app accepts (`${ code : env }`, `${code://env}`), so
+write `${code:env}` there. Until then the server reads it as unset. While it is unset, the server
+picks the `resolved` entry where `code:env` is `""`, which exists only where the path has a
+default (`${code:env,prod}`); without one it finds no entry and resolves no protocol.
+
 Everything after the first comma is the default; whitespace inside the braces is ignored; names
 match case aside. `bundle.py` lints every `.json` under `src`, flows included, and fails the
-release on a placeholder in any other namespace (the retired `variant:` among them) or one nested
-in another, since the app would leave either as written. A placeholder that never closes is a
-warning.
+release on a placeholder in any other namespace (the retired `variant:` among them), on a name
+`code` does not have, or on one nested in another, since the app would leave each as written. A
+placeholder that never closes is a warning.
 
 `protocol.json` may declare its variables once:
 
