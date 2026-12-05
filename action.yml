@@ -36,6 +36,13 @@ runs:
         done
       shell: bash
 
+    # The checks on the protocol's JSON. They run after the renaming, since the paths they report
+    # and the protocol.json they read are the lower-cased ones, and before any media is processed,
+    # so a protocol that fails them fails in seconds. bundle.py, later, only builds bundle.json.
+    - name: Lint the protocol JSON
+      run: python3 "${{ github.action_path }}/lint.py" "./${{ inputs.src_directory }}"
+      shell: bash
+
     # Lists the images over 100 KiB and the videos to process, with a hash of each one's content.
     # Any that the newest earlier release with a media.zip already processed, with this same
     # media.sh, are copied from that media.zip instead, so unchanged media is not processed again.
