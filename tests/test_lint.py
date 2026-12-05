@@ -107,7 +107,7 @@ class NamespaceTests(unittest.TestCase):
     """The namespaces #14 lints, unchanged by code:."""
 
     def test_known_namespaces_pass(self):
-        for text in ["${global:arm}", "${global:arm, control}", "${ GLOBAL : Arm }", "${role}", "${role:hospital}", "${historical:mood}", "${historical:mood|7}"]:
+        for text in ["${global:arm}", "${global:arm, control}", "${ GLOBAL : Arm }", "${role:type}", "${group:hospital}", "${historical:mood}", "${historical:mood|7}"]:
             with self.subTest(text=text):
                 self.assertEqual(lint_texts(text), ([], []))
 
@@ -116,7 +116,7 @@ class NamespaceTests(unittest.TestCase):
             with self.subTest(text=text):
                 errors, _ = lint_texts(text)
                 self.assertEqual(len(errors), 1, errors)
-                self.assertIn("which is not a variable namespace (code, global, historical, role)", errors[0])
+                self.assertIn("which is not a variable namespace (code, global, group, historical, role)", errors[0])
 
     def test_a_global_naming_nothing_fails(self):
         for text in ["${global}", "${global:}", "${global: ,x}"]:
@@ -313,7 +313,7 @@ class ConditionTests(unittest.TestCase):
     def test_the_warning_names_the_file_and_the_placeholder_to_write(self):
         self.assertEqual(
             lint.lint_conditions("flows/intro/1.json", conditions_page([" global:x ", "=", "a"])),
-            ['flows/intro/1.json: a condition names the variable "global:x" bare; write "${global:x}" and set manifest.json\'s min_app_version to the first app release that reads ${...} in conditions (3.5.0 does not)'],
+            ['flows/intro/1.json: a condition names the variable "global:x" bare; write "${global:x}" and set manifest.json\'s min_app_version to the first app release that reads it in conditions (3.5.0 does not)'],
         )
 
     def test_a_placeholder_passes(self):
@@ -385,7 +385,7 @@ class ConditionTests(unittest.TestCase):
 
     def test_main_prints_the_warning_and_bundle_does_not(self):
         files = {"protocol.json": {"name": "study"}, "flows/intro/1.json": conditions_page(["role", "=", "a"])}
-        warning = '::warning::flows/intro/1.json: a condition names the variable "role" bare; write "${role}"'
+        warning = '::warning::flows/intro/1.json: a condition names the variable "role" bare; write "${role:type}"'
         with ProtocolDir(files) as src, tempfile.TemporaryDirectory() as out:
             with mock.patch.object(sys, "argv", ["lint.py", src]), contextlib.redirect_stdout(io.StringIO()) as linted:
                 lint.main()
@@ -421,6 +421,75 @@ class LintFilesTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(warnings), 1, warnings)
         self.assertTrue(warnings[0].startswith("flow.json is not valid JSON: "), warnings)
+
+
+class RoleTypeAndGroupTests(unittest.TestCase):
+    def test_role_type_and_group_pass(self):
+        for text in ["${role:type}", "${ Role : TYPE }", "${role://type}", "${role:type,admin}", "${group:hospital}", "${GROUP : Hospital , uva}", "${group://site}", "sites/${group:site}/${role:type}.json"]:
+            with self.subTest(text=text):
+                self.assertEqual(lint_texts(text), ([], []))
+
+    def test_the_older_type_role_warns_with_role_type(self):
+        for text, written in [("${role}", "${role:type}"), ("${role:}", "${role:type}"), ("${ ROLE }", "${role:type}"), ("${role, admin}", "${role:type,admin}"), ("home/${role}.json", "${role:type}")]:
+            with self.subTest(text=text):
+                errors, warnings = lint_texts(text)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(warnings), 1, warnings)
+                self.assertIn(f'is the older way to write the type role; write "{written}"', warnings[0])
+
+    def test_the_older_group_role_warns_with_group(self):
+        for text, written in [("${role:hospital}", "${group:hospital}"), ("${ Role : Hospital , uva }", "${group:Hospital,uva}"), ("${role://site}", "${group:site}"), ("${role:types}", "${group:types}")]:
+            with self.subTest(text=text):
+                errors, warnings = lint_texts(text)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(warnings), 1, warnings)
+                self.assertIn('is the older way to write the group role under ', warnings[0])
+                self.assertIn(f'; write "{written}"', warnings[0])
+
+    def test_the_warning_names_the_file_the_old_and_the_new_form(self):
+        self.assertEqual(lint_texts("${role:hospital}")[1], ['flow.json: "${role:hospital}" is the older way to write the group role under hospital; write "${group:hospital}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too'])
+        self.assertEqual(lint_texts("${role}")[1], ['flow.json: "${role}" is the older way to write the type role; write "${role:type}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too'])
+
+    def test_a_group_naming_nothing_fails(self):
+        for text in ["${group}", "${group:}", "${ GROUP : ,x}"]:
+            with self.subTest(text=text):
+                self.assertEqual(lint_texts(text), ([f'flow.json: "{text}" names no variable'], []))
+
+    def test_a_bare_role_in_a_condition_is_shown_its_new_form(self):
+        for name, written in [("role", "${role:type}"), ("role:", "${role:type}"), ("role:type", "${role:type}"), ("Role : Type", "${role:type}"), ("role:hospital", "${group:hospital}"), ("role:hospital, uva", "${group:hospital,uva}"), ("global:x", "${global:x}")]:
+            with self.subTest(name=name):
+                warnings = lint.lint_conditions("page.json", conditions_page([name, "=", "a"]))
+                self.assertEqual(len(warnings), 1, warnings)
+                self.assertIn(f'a condition names the variable "{name}" bare; write "{written}" and set', warnings[0])
+
+    def test_a_ref_path_names_role_type_and_group_as_written(self):
+        # Once azure-iac #417 is deployed, the server maps the names in "variables" to a participant's roles.
+        files = {
+            "protocol.json": {"home": {"type": "ref", "path": "${role:type}/home.json"}, "site": {"type": "ref", "path": "sites/${group:site}.json"}},
+            "admin/home.json": {"home": "admin"},
+            "staff/home.json": {"home": "staff"},
+            "sites/uva.json": {"site": "uva"},
+            "sites/vcu.json": {"site": "vcu"},
+        }
+        with ProtocolDir(files) as src:
+            self.assertEqual(lint.lint_files(src), ([], []))
+            found, values, warnings = bundle.collect(src)
+        names, resolved = bundle.resolve_all(found, values)
+        self.assertEqual(warnings, [])
+        self.assertEqual(names, ["group:site", "role:type"])
+        self.assertEqual(sorted(resolved), ["uva|admin", "uva|staff", "vcu|admin", "vcu|staff"])
+        self.assertEqual(json.loads(resolved["vcu|staff"]), {"home": {"home": "staff"}, "site": {"site": "vcu"}})
+
+    def test_a_release_with_the_older_role_in_a_ref_path_bundles_with_a_warning(self):
+        files = {"protocol.json": {"home": {"type": "ref", "path": "${role}/home.json"}}, "admin/home.json": {"home": "admin"}}
+        with ProtocolDir(files) as src:
+            linted = lint.lint_files(src)
+            found, values, warnings = bundle.collect(src)
+        names, resolved = bundle.resolve_all(found, values)
+        self.assertEqual(names, ["role"])
+        self.assertEqual(sorted(resolved), ["admin"])
+        self.assertEqual(warnings, [])
+        self.assertEqual(linted, ([], ['protocol.json: "${role}" is the older way to write the type role; write "${role:type}" once manifest.json\'s min_app_version is an app that reads it and, in a $ref path, once the server does too']))
 
 
 if __name__ == "__main__":

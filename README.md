@@ -50,16 +50,17 @@ warning.
 
 Placeholders are `${namespace:name,default}`, the same in the app (digital-trails, `CLAUDE.md`
 "Protocol variables"), on the server (azure-iac, `ParticipantProtocols`) and here. The namespaces
-are `global` (a participant's study variable), `role` (their one type role; `role:prefix` the
-value of their group role under that prefix), `historical` (a historical variable, in flows) and
-`code`. `${code:env}` is the study's environment: the enrolled code document's `env` (`prod`,
-`test`), which the app trims and lower-cases; `${code:env,prod}` reads `prod` while it is unset.
-`env` is the only name `code` has: `${code}` and `${code:study}` are unknown. Once azure-iac #416
-is deployed, the server resolves `${code:env}` from the participant's code document, though in a
-`$ref` path it misses some spellings the app accepts (`${ code : env }`, `${code://env}`), so
-write `${code:env}` there. Until then the server reads it as unset. While it is unset, the server
-picks the `resolved` entry where `code:env` is `""`, which exists only where the path has a
-default (`${code:env,prod}`); without one it finds no entry and resolves no protocol.
+are `global` (a participant's study variable), `role` (`${role:type}` is their one type role),
+`group` (`${group:prefix}` is the value of their group role under that prefix), `historical` (a
+historical variable, in flows) and `code`. `${code:env}` is the study's environment: the enrolled
+code document's `env` (`prod`, `test`), which the app trims and lower-cases; `${code:env,prod}`
+reads `prod` while it is unset. `env` is the only name `code` has: `${code}` and `${code:study}`
+are unknown. Once azure-iac #416 is deployed, the server resolves `${code:env}` from the
+participant's code document, though in a `$ref` path it misses some spellings the app accepts
+(`${ code : env }`, `${code://env}`), so write `${code:env}` there. Until then the server reads it
+as unset. While it is unset, the server picks the `resolved` entry where `code:env` is `""`, which
+exists only where the path has a default (`${code:env,prod}`); without one it finds no entry and
+resolves no protocol.
 
 Everything after the first comma is the default; whitespace inside the braces is ignored; names
 match case aside. `lint.py` checks every `.json` under `src`, flows included, and fails the
@@ -68,6 +69,15 @@ release on a placeholder in any other namespace (the retired `variant:` among th
 placeholder that never closes is a warning. The action runs `lint.py` as its own step, once file
 names are lower-cased and before any media is processed, so a protocol that fails it fails in
 seconds; `bundle.py` then checks only what building `bundle.json` needs, above.
+
+`${role}` and `${role:prefix}` are the older forms of `${role:type}` and `${group:prefix}`. They
+still resolve, so each is a warning naming the new form, to write once `manifest.json`'s
+`min_app_version` is an app that reads it and, in a `$ref` path, once the server does too.
+`role:type` always means the type role, never a group role under the prefix `type`. `${group}`
+names no group and fails the release, as `${global}` does. A `$ref` path names these variables as
+written: `${role:type}` and `${group:site}` put `role:type` and `group:site` in `variables`. Once
+azure-iac #417 is deployed, the server maps them to the participant's roles; until then it reads
+`role:type` as their group role under the prefix `type`, and `group:site` as unset.
 
 A placeholder only reads a value. A flow element names its output bare, in `variable_name` (or
 `VariableName`, or `variable`): `global:x`, `historical:x`, `role:`, `linking:` or a name local to
@@ -87,10 +97,11 @@ when it starts with `global:` or `historical:`, in lower case and with no leadin
 protocol switches once `manifest.json`'s `min_app_version` reaches the first app release that
 reads `${...}` in conditions, and until then a bare name is a warning, not a failure. `lint.py`
 warns on an operand naming a variable bare, matched case aside: `global:x`, `global://x`,
-`historical:x` (with or without `|N`), `role` or `role:x`. Values and `${...}` operands pass. It
-reads conditions where the app does: the `condition` at the top of a page or a `__flow__.json`,
-and in a page's `information`, as a list (`[left, comparator, right]`, chained by `&&` or `||`)
-or an object (`left` and `right`, or the older `variable` and `value`).
+`historical:x` (with or without `|N`), `role` or `role:x`, and names the form to write, a role as
+`${role:type}` or `${group:x}`. Values and `${...}` operands pass. It reads conditions where the
+app does: the `condition` at the top of a page or a `__flow__.json`, and in a page's
+`information`, as a list (`[left, comparator, right]`, chained by `&&` or `||`) or an object
+(`left` and `right`, or the older `variable` and `value`).
 
 `protocol.json` may declare its variables once:
 
