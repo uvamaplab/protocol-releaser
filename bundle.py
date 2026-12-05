@@ -117,6 +117,64 @@ def lint_placeholders(rel, parsed, declared):
     return errors, warnings
 
 
+# Where a flow page's element names its output, as the app reads it (digital-trails
+# IFlowElement.Parse): the first of these keys the element has, matched case aside. The app saves
+# an output under the namespace before its first colon (FlowOutputs), so the name is bare:
+# "global:x", "historical:x", "role:", "linking:" or a flow-local name, which has no colon. Any
+# other text before the first colon (trimmed, case aside, as VariableRef.NamespaceOf reads it)
+# leaves the output a flow-local value that is silently not saved: "golbal:mood", "code:env".
+# Nothing resolves a placeholder in it either, so "${global:x}" has the namespace "${global".
+OUTPUT_NAME_KEYS = ("variablename", "variable_name", "variable")
+OUTPUT_NAMESPACES = {"global", "historical", "role", "linking"}
+
+
+def page_elements(parsed):
+    """
+    The elements whose outputs a flow page saves: the objects in the "elements" list at the top of
+    the file, as the app reads a page (FlowPageModel.Elements). Elements in its "information"
+    popup save nothing, and a "variable" anywhere else (a condition's left side, say) is not an
+    output name.
+    """
+    if not isinstance(parsed, dict):
+        return
+    for key, value in parsed.items():
+        if key.lower() == "elements" and isinstance(value, list):
+            yield from (element for element in value if isinstance(element, dict))
+
+
+def output_name(element):
+    """The key an element names its output in and the name, or (None, None) for none."""
+    for wanted in OUTPUT_NAME_KEYS:
+        for key, value in element.items():
+            if key.lower() == wanted:
+                return key, value
+    return None, None
+
+
+def lint_output_names(rel, parsed):
+    """
+    An element's output name holding a placeholder is an error: the app takes the name as written,
+    so it saves nothing ("${global:x}") or saves under the placeholder's text ("global:${global:arm}").
+    So is one whose text before the first colon is not an output namespace ("golbal:mood"): a colon
+    names the namespace an output is saved in, and the app never saves the rest.
+    A historictext element is left alone: its "variable_name" names the history it shows, so the
+    lint does not check it as an output name.
+    """
+    errors = []
+    for index, element in enumerate(page_elements(parsed)):
+        kind = next((value for key, value in element.items() if key.lower() == "type"), None)
+        if isinstance(kind, str) and kind.lower() == "historictext":
+            continue
+        key, name = output_name(element)
+        if not isinstance(name, str):
+            continue
+        if "${" in name:
+            errors.append(f'{rel}: element {index} names its output "{name}" in "{key}", but the app reads an output name as written, never as a placeholder: output names take the bare form, such as global:x, historical:x or role:')
+        elif ":" in name and namespace_of(name) not in OUTPUT_NAMESPACES:
+            errors.append(f'{rel}: element {index} names its output "{name}" in "{key}", but "{namespace_of(name)}" is not an output namespace ({", ".join(sorted(OUTPUT_NAMESPACES))}): a colon in an output name names the namespace it is saved in, and a flow-local name has no colon')
+    return errors
+
+
 def is_file_path(path):
     return "://" not in path
 
@@ -211,6 +269,7 @@ def collect(src):
                     continue
         file_errors, file_warnings = lint_placeholders(rel, parsed, declared or {})
         errors.extend(file_errors)
+        errors.extend(lint_output_names(rel, parsed))
         warnings.extend(file_warnings)
     if errors:
         sys.exit("\n".join(errors))
