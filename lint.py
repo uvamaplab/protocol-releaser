@@ -67,12 +67,17 @@ def lint_placeholders(rel, parsed, declared):
 # Where a flow page's element names its output, as the app reads it (digital-trails
 # IFlowElement.Parse): the first of these keys the element has, matched case aside. The app saves
 # an output under the namespace before its first colon (FlowOutputs), so the name is bare:
-# "global:x", "historical:x", "role:", "linking:" or a flow-local name, which has no colon. Any
-# other text before the first colon (trimmed, case aside, as VariableRef.NamespaceOf reads it)
-# leaves the output a flow-local value that is silently not saved: "golbal:mood", "code:env".
-# Nothing resolves a placeholder in it either, so "${global:x}" has the namespace "${global".
+# "global:x", "historical:x", "linking:" or a flow-local name, which has no colon. Any other text
+# before the first colon (trimmed, case aside, as VariableRef.NamespaceOf reads it) leaves the
+# output a flow-local value that is silently not saved: "golbal:mood", "code:env". Nothing
+# resolves a placeholder in it either, so "${global:x}" has the namespace "${global".
+# A "role:" output ("role:", "role:type", "role:school") fails on its own terms, whatever
+# manifest.json's min_app_version: a participant's roles are set only by invitations and the
+# portal. Apps that save it get stuck at the flow's Finish once the server drops the endpoint they
+# write roles to, and later apps ignore it, so no app gains from one.
 OUTPUT_NAME_KEYS = ("variablename", "variable_name", "variable")
-OUTPUT_NAMESPACES = {"global", "historical", "role", "linking"}
+OUTPUT_NAMESPACES = {"global", "historical", "linking"}
+ROLE_NAMESPACE = "role"
 
 
 def page_elements(parsed):
@@ -103,7 +108,8 @@ def lint_output_names(rel, parsed):
     An element's output name holding a placeholder is an error: the app takes the name as written,
     so it saves nothing ("${global:x}") or saves under the placeholder's text ("global:${global:arm}").
     So is one whose text before the first colon is not an output namespace ("golbal:mood"): a colon
-    names the namespace an output is saved in, and the app never saves the rest.
+    names the namespace an output is saved in, and the app never saves the rest. A role output
+    ("role:type") is an error with its own message: a flow can no longer set a participant's roles.
     A historictext element is left alone: its "variable_name" names the history it shows, so the
     lint does not check it as an output name.
     """
@@ -116,7 +122,9 @@ def lint_output_names(rel, parsed):
         if not isinstance(name, str):
             continue
         if "${" in name:
-            errors.append(f'{rel}: element {index} names its output "{name}" in "{key}", but the app reads an output name as written, never as a placeholder: output names take the bare form, such as global:x, historical:x or role:')
+            errors.append(f'{rel}: element {index} names its output "{name}" in "{key}", but the app reads an output name as written, never as a placeholder: output names take the bare form, such as global:x or historical:x')
+        elif ":" in name and namespace_of(name) == ROLE_NAMESPACE:
+            errors.append(f'{rel}: element {index} names its output "{name}" in "{key}", but a flow can no longer set a participant\'s roles: roles are set by invitations or the portal')
         elif ":" in name and namespace_of(name) not in OUTPUT_NAMESPACES:
             errors.append(f'{rel}: element {index} names its output "{name}" in "{key}", but "{namespace_of(name)}" is not an output namespace ({", ".join(sorted(OUTPUT_NAMESPACES))}): a colon in an output name names the namespace it is saved in, and a flow-local name has no colon')
     return errors

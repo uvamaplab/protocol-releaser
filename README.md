@@ -70,15 +70,21 @@ names are lower-cased and before any media is processed, so a protocol that fail
 seconds; `bundle.py` then checks only what building `bundle.json` needs, above.
 
 A placeholder only reads a value. A flow element names its output bare, in `variable_name` (or
-`VariableName`, or `variable`): `global:x`, `historical:x`, `role:`, `linking:` or a name local to
-the flow, which has no colon. The app saves an output under the namespace before its first colon,
+`VariableName`, or `variable`): `global:x`, `historical:x`, `linking:` or a name local to the
+flow, which has no colon. The app saves an output under the namespace before its first colon,
 matched case aside, and keeps any other name as a flow-local value it never saves. So an element's
 output name fails the release when it holds a placeholder (the app reads `${global:x}` as namespace
-`${global`) or when its text before the first colon is not one of those four namespaces
+`${global`) or when its text before the first colon is not one of those three namespaces
 (`golbal:mood`, `code:env`). Conditions read variables in either form, except the env, which a
 condition reads only as `${code:env}`: a bare `code:env` is plain text there. A `historictext`
 element's `variable_name` names the history it shows, so the lint does not check it as an output
 name.
+
+A role output (`role:`, `role:type`, `role:school`, in any case) fails the release too, whatever
+`manifest.json`'s `min_app_version` says: a participant's roles are set by invitations or the
+portal, and a flow can no longer set them. No app gains from one: apps that save it get stuck at
+the flow's Finish once the server drops the endpoint they write roles to, and later apps ignore it.
+A condition may still read a role.
 
 In a condition, protocols are moving from the bare name to `${...}`, the notation for reading a
 value: `["${global:x}", "=", "a"]` rather than `["global:x", "=", "a"]`. App 3.5.0 reads no
